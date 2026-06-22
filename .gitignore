@@ -1,0 +1,13 @@
+node_modules
+.DS_Store
+.env
+*.local
+
+# Build / framework output
+.output
+.nitro
+.tanstack
+.vinxi
+.wrangler
+dist
+dist-ssr

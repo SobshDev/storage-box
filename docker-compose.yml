@@ -1,0 +1,65 @@
+name: storage-box
+
+services:
+  # PostgreSQL database.
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-storagebox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-storagebox}
+      POSTGRES_DB: ${POSTGRES_DB:-storagebox}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-storagebox} -d ${POSTGRES_DB:-storagebox}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # One-shot service: applies Drizzle migrations, then exits. The web service
+  # waits for this to complete successfully before starting.
+  migrate:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      target: builder
+    command: ["pnpm", "db:migrate"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://storagebox:storagebox@db:5432/storagebox}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  # TanStack Start app (UI + server functions).
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      target: runtime
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://storagebox:storagebox@db:5432/storagebox}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-changeme}
+      SESSION_SECRET: ${SESSION_SECRET:-dev-insecure-change-me}
+      PORT: 3000
+      HOST: 0.0.0.0
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  pgdata:
